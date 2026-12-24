@@ -85,7 +85,6 @@ public sealed class ScreenDevice : IDisposable
     {
         try
         {
-            // Feature report, Report ID 0
             var packet = new UsbSetupPacket(requestType, request, 0x0300, ControlInterface, CommandSize);
             return usbDevice.ControlTransfer(packet, commandBuffer, 0, CommandSize) == CommandSize;
         }
@@ -116,7 +115,6 @@ public sealed class ScreenDevice : IDisposable
 
     private bool SendData(int length)
     {
-        // Zero length packet can only be checked by the error code
         var error = writer.Write(writeBuffer.AsSpan(0, length), WriteTimeout, out var transferLength);
         return (error == Error.Success) && (transferLength == length);
     }
