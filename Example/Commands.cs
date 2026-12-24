@@ -32,6 +32,7 @@ public static class CommandBuilderExtensions
         });
         commands.AddCommand<TrofeoCommand>();
         commands.AddCommand<TrofeoLyCommand>();
+        commands.AddCommand<Ds339Command>();
     }
 }
 
@@ -73,16 +74,7 @@ internal static class ImageHelper
 
     public static byte[] CreateJpeg(SKBitmap source, int quarterTurns, int maxSize = 450_000)
     {
-        var swap = (quarterTurns % 2) != 0;
-        var width = swap ? source.Height : source.Width;
-        var height = swap ? source.Width : source.Height;
-
-        using var surface = SKSurface.Create(new SKImageInfo(width, height));
-        var canvas = surface.Canvas;
-        canvas.Translate(width / 2f, height / 2f);
-        canvas.RotateDegrees(quarterTurns * 90);
-        canvas.Translate(-source.Width / 2f, -source.Height / 2f);
-        canvas.DrawBitmap(source, 0, 0, SKSamplingOptions.Default);
+        using var surface = CreateRotated(source, quarterTurns);
         using var image = surface.Snapshot();
 
         var quality = 95;
@@ -96,6 +88,37 @@ internal static class ImageHelper
 
             quality -= 5;
         }
+    }
+
+    public static byte[] CreateBgr888(SKBitmap source, int quarterTurns)
+    {
+        using var surface = CreateRotated(source, quarterTurns);
+        using var pixmap = surface.PeekPixels();
+
+        var pixels = pixmap.GetPixelSpan();
+        var buffer = new byte[pixels.Length / 4 * 3];
+        for (int i = 0, j = 0; j < buffer.Length; i += 4, j += 3)
+        {
+            buffer[j] = pixels[i];
+            buffer[j + 1] = pixels[i + 1];
+            buffer[j + 2] = pixels[i + 2];
+        }
+        return buffer;
+    }
+
+    private static SKSurface CreateRotated(SKBitmap source, int quarterTurns)
+    {
+        var swap = (quarterTurns % 2) != 0;
+        var width = swap ? source.Height : source.Width;
+        var height = swap ? source.Width : source.Height;
+
+        var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888));
+        var canvas = surface.Canvas;
+        canvas.Translate(width / 2f, height / 2f);
+        canvas.RotateDegrees(quarterTurns * 90);
+        canvas.Translate(-source.Width / 2f, -source.Height / 2f);
+        canvas.DrawBitmap(source, 0, 0, SKSamplingOptions.Default);
+        return surface;
     }
 }
 
@@ -230,6 +253,81 @@ public sealed class TrofeoLyCommand : ICommandHandler
             if (!screen.DrawJpeg(jpegBytes))
             {
                 Console.WriteLine("Draw jpeg failed.");
+            }
+
+            try
+            {
+                await Task.Delay(interval, cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+}
+
+//--------------------------------------------------------------------------------
+// JONSBO DS339
+//--------------------------------------------------------------------------------
+[Command("ds339", "JONSBO DS339")]
+public sealed class Ds339Command : ICommandHandler
+{
+    private const int Width = 960;
+    private const int Height = 376;
+
+    [Option<LcdDriver.JonsboMs9132.ScreenOrientation>("--orientation", "-o", Description = "Orientation", DefaultValue = LcdDriver.JonsboMs9132.ScreenOrientation.Landscape)]
+    public LcdDriver.JonsboMs9132.ScreenOrientation Orientation { get; set; }
+
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        using var usbContext = new UsbContext();
+        using var device = DeviceHelper.OpenUsbDevice(usbContext, LcdDriver.JonsboMs9132.UsbIds.VendorId, LcdDriver.JonsboMs9132.UsbIds.ProductId);
+        if (device is null)
+        {
+            Console.WriteLine("Device not found.");
+            return;
+        }
+
+        using var screen = new LcdDriver.JonsboMs9132.ScreenDevice(device);
+
+        var info = screen.Handshake();
+        if (info is null)
+        {
+            Console.WriteLine("Handshake failed.");
+            return;
+        }
+
+        var rotateOption = info.Value.GetRotateOption(Orientation);
+        Console.WriteLine($"Size={info.Value.Width}x{info.Value.Height}, Rotate={rotateOption}");
+
+        var portrait = Orientation is LcdDriver.JonsboMs9132.ScreenOrientation.Portrait or LcdDriver.JonsboMs9132.ScreenOrientation.ReversePortrait;
+        using var bitmap = portrait
+            ? ImageHelper.LoadBitmap("image-480x1920.jpg", Height, Width)
+            : ImageHelper.LoadBitmap("image-1920x480.jpg", Width, Height);
+        if (bitmap is null)
+        {
+            Console.WriteLine("Cannot load image.");
+            return;
+        }
+
+        var imageBytes = ImageHelper.CreateBgr888(bitmap, (int)rotateOption);
+
+        // Device stops receiving a few seconds after the last frame
+        var interval = TimeSpan.FromMilliseconds(500);
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            // ReSharper disable once AccessToDisposedClosure
+            cts.Cancel();
+        };
+
+        while (!cts.Token.IsCancellationRequested)
+        {
+            if (!screen.DrawBgr888(imageBytes))
+            {
+                Console.WriteLine("Draw image failed.");
             }
 
             try

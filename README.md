@@ -8,6 +8,7 @@
 | LcdDriver.TuringSmartScreen | [![NuGet](https://img.shields.io/nuget/v/LcdDriver.TuringSmartScreen.svg)](https://www.nuget.org/packages/LcdDriver.TuringSmartScreen/) | Turing-Smart-Screen usb lcd controller |
 | LcdDriver.TrofeoVision | [![NuGet](https://img.shields.io/nuget/v/LcdDriver.TrofeoVision.svg)](https://www.nuget.org/packages/LcdDriver.TrofeoVision/) | Thermalright Trofeo Vision usb lcd controller |
 | LcdDriver.TrofeoVisionLy | [![NuGet](https://img.shields.io/nuget/v/LcdDriver.TrofeoVisionLy.svg)](https://www.nuget.org/packages/LcdDriver.TrofeoVisionLy/) | Thermalright Trofeo Vision 9.16 / 11.3 usb lcd controller |
+| LcdDriver.JonsboMs9132 | [![NuGet](https://img.shields.io/nuget/v/LcdDriver.JonsboMs9132.svg)](https://www.nuget.org/packages/LcdDriver.JonsboMs9132/) | JONSBO DS339 usb lcd controller |
 
 ## 👉What is this?
 
@@ -17,10 +18,11 @@ LCD controller libraries for the following devices:
 * [Turing Smart Screen](https://www.turzx.com/) USB models (USB)
 * [Thermalright Trofeo Vision](https://www.thermalright.com/product/trofeo-vision-lcd-white/) (USB HID)
 * [Thermalright Trofeo Vision 9.16 / 11.3](https://www.thermalright.com/product/trofeo-vision-9-16-lcd-black/) (USB)
+* [JONSBO DS339](https://www.jonsbo.com/en/products/DS339.html) (USB)
 
 ## ⚙️Prerequisites
 
-`LcdDriver.TuringSmartScreen` and `LcdDriver.TrofeoVisionLy` require the [libusb-1.0](https://libusb.info/) native library at runtime.  
+`LcdDriver.TuringSmartScreen`, `LcdDriver.TrofeoVisionLy` and `LcdDriver.JonsboMs9132` require the [libusb-1.0](https://libusb.info/) native library at runtime.  
 It must be installed separately for each platform.
 
 | OS | How to install |
@@ -91,6 +93,51 @@ var info = screen.Handshake();
 var jpegBytes = await File.ReadAllBytesAsync("image-1920x480.jpg");
 screen.DrawJpeg(jpegBytes);
 ```
+
+## 🔲LcdDriver.JonsboMs9132
+
+JONSBO DS339 USB LCD controller.
+
+| Model | Screen Size | Resolution | VID / PID | Status |
+|-|-|-|-|-|
+| [DS339](https://www.jonsbo.com/en/products/DS339.html) | 3.39 inch | 960x376 | 0x345F / 0x9132 | ✅ |
+
+### 🔌Driver (Windows)
+
+Assign WinUSB to Interface 3 with [Zadig](https://zadig.akeo.ie/).
+
+1. Check `Options` > `List All Devices`.
+2. Select `msusb video (Interface 3)` (USB ID `345F 9132 03`).
+3. Select `WinUSB` and install the driver.
+
+Do not change the driver of Interface 0. JONSBO-AIO cannot be used while WinUSB is assigned.
+
+### 🧩Usage
+
+```csharp
+using LibUsbDotNet.LibUsb;
+using LibUsbDotNet.Main;
+using LcdDriver.JonsboMs9132;
+
+using var usbContext = new UsbContext();
+var finder = new UsbDeviceFinder { Vid = UsbIds.VendorId, Pid = UsbIds.ProductId };
+using var device = usbContext.Find(finder) as UsbDevice;
+device?.Open();
+
+using var screen = new ScreenDevice(device);
+var info = screen.Handshake();
+
+// 376x960 BGR888, rotate the landscape image 90 degrees clockwise
+var imageBytes = await File.ReadAllBytesAsync("image-376x960.bgr");
+while (true)
+{
+    // Send at least every 2 seconds, or the device stops receiving
+    screen.DrawBgr888(imageBytes);
+    await Task.Delay(500);
+}
+```
+
+`ScreenOff` turns the screen off until the next image is sent. Call `Handshake` before sending images again.
 
 ## 🔲LcdDriver.TuringSmartScreen
 

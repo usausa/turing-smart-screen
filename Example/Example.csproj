@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\LcdDriver.JonsboMs9132\LcdDriver.JonsboMs9132.csproj" />
     <ProjectReference Include="..\LcdDriver.TrofeoVision\LcdDriver.TrofeoVision.csproj" />
     <ProjectReference Include="..\LcdDriver.TrofeoVisionLy\LcdDriver.TrofeoVisionLy.csproj" />
     <ProjectReference Include="..\LcdDriver.TuringSmartScreen\LcdDriver.TuringSmartScreen.csproj" />

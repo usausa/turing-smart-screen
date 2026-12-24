@@ -4,6 +4,7 @@
     <Project Path="Example.Telemetry/Example.Telemetry.csproj" />
   </Folder>
   <Folder Name="/Library/">
+    <Project Path="LcdDriver.JonsboMs9132/LcdDriver.JonsboMs9132.csproj" />
     <Project Path="LcdDriver.TrofeoVision/LcdDriver.TrofeoVision.csproj" />
     <Project Path="LcdDriver.TrofeoVisionLy/LcdDriver.TrofeoVisionLy.csproj" />
     <Project Path="LcdDriver.TuringSmartScreen/LcdDriver.TuringSmartScreen.csproj" />
