@@ -102,6 +102,8 @@ JONSBO DS339 USB LCD controller.
 |-|-|-|-|-|
 | [DS339](https://www.jonsbo.com/en/products/DS339.html) | 3.39 inch | 960x376 | 0x345F / 0x9132 | ✅ |
 
+<img src="Images/ds339.jpg" width="50%" title="image">
+
 ### 🔌Driver (Windows)
 
 Assign WinUSB to Interface 3 with [Zadig](https://zadig.akeo.ie/).
