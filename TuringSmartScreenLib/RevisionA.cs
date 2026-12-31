@@ -19,6 +19,10 @@ public sealed class TuringSmartScreenRevisionA : IDisposable
 
     private byte[] writeBuffer = [];
 
+    private bool opened;
+
+    private bool landscape;
+
 #pragma warning disable CA1822
     public int Width => 320;
 
@@ -32,6 +36,7 @@ public sealed class TuringSmartScreenRevisionA : IDisposable
             DtrEnable = true,
             RtsEnable = true,
             ReadTimeout = 1000,
+            WriteTimeout = 1000,
             BaudRate = 115200,
             DataBits = 8,
             StopBits = StopBits.One,
@@ -81,6 +86,7 @@ public sealed class TuringSmartScreenRevisionA : IDisposable
 
     public void Close()
     {
+        opened = false;
         if (port.IsOpen)
         {
             try
@@ -106,6 +112,7 @@ public sealed class TuringSmartScreenRevisionA : IDisposable
             port.Open();
             port.DiscardInBuffer();
             port.DiscardOutBuffer();
+            opened = true;
         }
         catch (Exception)
         {
@@ -149,7 +156,7 @@ public sealed class TuringSmartScreenRevisionA : IDisposable
         port.Write(writeBuffer, 0, commandLength);
     }
 
-    private void WriteCommand(byte command, int x, int y, int width, int height, byte[] data)
+    private void WriteCommand(byte command, int x, int y, int width, int height)
     {
         var ex = x + width - 1;
         var ey = y + height - 1;
@@ -164,7 +171,6 @@ public sealed class TuringSmartScreenRevisionA : IDisposable
         writeBuffer[5] = command;
 
         port.Write(writeBuffer, 0, commandLength);
-        port.Write(data, 0, width * height * 2);
     }
 
     public void Reset() => WriteCommand(101);
@@ -175,15 +181,41 @@ public sealed class TuringSmartScreenRevisionA : IDisposable
 
     public void ScreenOn() => WriteCommand(109);
 
-    public void SetBrightness(int level) => WriteCommand(110, level);
+    public void SetBrightness(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(level);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(level, 255);
 
-    public void SetOrientation(Orientation orientation) =>
-        WriteCommand(121, (byte)orientation, Width, Height);
+        WriteCommand(110, level);
+    }
+
+    public void SetOrientation(Orientation orientation)
+    {
+        var rotated = orientation is Orientation.Landscape or Orientation.ReverseLandscape;
+        WriteCommand(121, (byte)orientation, rotated ? Height : Width, rotated ? Width : Height);
+        landscape = rotated;
+    }
 
     public bool DisplayBitmap(int x, int y, byte[] bitmap, int width, int height)
     {
-        WriteCommand(197, x, y, width, height, bitmap);
-        return true;
+        try
+        {
+            WriteBitmap(x, y, bitmap, width, height);
+            return true;
+        }
+        catch (Exception ex) when (Helper.IsDeviceError(ex, opened))
+        {
+            return false;
+        }
+    }
+
+    internal void WriteBitmap(int x, int y, byte[] bitmap, int width, int height)
+    {
+        Helper.ValidateArea(x, y, width, height, landscape ? Height : Width, landscape ? Width : Height);
+        ArgumentOutOfRangeException.ThrowIfLessThan(bitmap.Length, width * height * 2);
+
+        WriteCommand(197, x, y, width, height);
+        Helper.WriteBlocks(port, bitmap, width * height * 2);
     }
 }
 #pragma warning restore CA1028

@@ -14,7 +14,6 @@ public static class CommandBuilderExtensions
         commands.AddCommand<OnCommand>();
         commands.AddCommand<OffCommand>();
         commands.AddCommand<BrightCommand>();
-        commands.AddCommand<OrientationCommand>();
         commands.AddCommand<ResetCommand>();
         commands.AddCommand<ClearCommand>();
         commands.AddCommand<ImageCommand>();
@@ -30,6 +29,31 @@ public abstract class CommandBase
 
     [Option<string>("--port", "-p", Description = "Port", Required = true)]
     public string Port { get; set; } = default!;
+}
+
+public abstract class DrawCommandBase : CommandBase
+{
+    [Option<string>("--orientation", "-o", Description = "Orientation", Completions = ["l", "p", "rl", "rp"])]
+    public string? Orientation { get; set; }
+
+    protected ScreenOrientation? ParseOrientation() =>
+        Orientation switch
+        {
+            null => null,
+            "l" or "landscape" => ScreenOrientation.Landscape,
+            "p" or "portrait" => ScreenOrientation.Portrait,
+            "rl" => ScreenOrientation.ReverseLandscape,
+            "rp" => ScreenOrientation.ReversePortrait,
+            _ => throw new ArgumentException($"Unknown orientation. orientation=[{Orientation}], available=[l, p, rl, rp]")
+        };
+
+    protected static void DisplayBuffer(IScreen screen, int x, int y, IScreenBuffer buffer)
+    {
+        if (!screen.DisplayBuffer(x, y, buffer))
+        {
+            throw new IOException("Display failed.");
+        }
+    }
 }
 
 // On
@@ -100,36 +124,6 @@ public sealed class BrightCommand : CommandBase, ICommandHandler
     }
 }
 
-// Orientation
-[Command("orientation", "Set orientation")]
-public sealed class OrientationCommand : CommandBase, ICommandHandler
-{
-    private readonly IScreenResolver screenResolver;
-
-    [Option<string>("--mode", "-m", Description = "Mode", Completions = ["l", "p", "rl", "rp"])]
-    public string Mode { get; set; } = default!;
-
-    public OrientationCommand(IScreenResolver screenResolver)
-    {
-        this.screenResolver = screenResolver;
-    }
-
-    public ValueTask ExecuteAsync(CommandContext context)
-    {
-        using var screen = screenResolver.Resolve(Revision, Port);
-        screen.Orientation = Mode switch
-        {
-            "l" or "landscape" => ScreenOrientation.Landscape,
-            "p" or "portrait" => ScreenOrientation.Portrait,
-            "rl" => ScreenOrientation.ReverseLandscape,
-            "rp" => ScreenOrientation.ReversePortrait,
-            _ => screen.Orientation
-        };
-
-        return ValueTask.CompletedTask;
-    }
-}
-
 // Reset
 [Command("reset", "Reset screen")]
 public sealed class ResetCommand : CommandBase, ICommandHandler
@@ -164,6 +158,7 @@ public sealed class ClearCommand : CommandBase, ICommandHandler
     public ValueTask ExecuteAsync(CommandContext context)
     {
         using var screen = screenResolver.Resolve(Revision, Port);
+        screen.Orientation = ScreenOrientation.Portrait;
         screen.Clear();
 
         return ValueTask.CompletedTask;
@@ -172,7 +167,7 @@ public sealed class ClearCommand : CommandBase, ICommandHandler
 
 // Image
 [Command("image", "Display image")]
-public sealed class ImageCommand : CommandBase, ICommandHandler
+public sealed class ImageCommand : DrawCommandBase, ICommandHandler
 {
     private readonly IScreenResolver screenResolver;
 
@@ -192,6 +187,8 @@ public sealed class ImageCommand : CommandBase, ICommandHandler
 
     public async ValueTask ExecuteAsync(CommandContext context)
     {
+        var orientation = ParseOrientation();
+
         await using var stream = System.IO.File.OpenRead(File);
         using var bitmap = SKBitmap.Decode(stream);
         if (bitmap is null)
@@ -202,14 +199,16 @@ public sealed class ImageCommand : CommandBase, ICommandHandler
         }
 
         using var screen = screenResolver.Resolve(Revision, Port);
+        screen.Orientation = orientation ?? screen.Orientation;
+
         using var buffer = screen.CreateBufferFrom(bitmap);
-        screen.DisplayBuffer(X, Y, buffer);
+        DisplayBuffer(screen, X, Y, buffer);
     }
 }
 
 // Fill
 [Command("fill", "Fill screen")]
-public sealed class FillCommand : CommandBase, ICommandHandler
+public sealed class FillCommand : DrawCommandBase, ICommandHandler
 {
     private readonly IScreenResolver screenResolver;
 
@@ -223,12 +222,15 @@ public sealed class FillCommand : CommandBase, ICommandHandler
 
     public ValueTask ExecuteAsync(CommandContext context)
     {
+        var orientation = ParseOrientation();
+
         using var screen = screenResolver.Resolve(Revision, Port);
+        screen.Orientation = orientation ?? screen.Orientation;
 
         var c = SKColor.Parse(Color);
         using var buffer = screen.CreateBuffer(screen.Width, screen.Height);
         buffer.Clear(c.Red, c.Green, c.Blue);
-        screen.DisplayBuffer(0, 0, buffer);
+        DisplayBuffer(screen, 0, 0, buffer);
 
         return ValueTask.CompletedTask;
     }
@@ -236,7 +238,7 @@ public sealed class FillCommand : CommandBase, ICommandHandler
 
 // Text
 [Command("text", "Display text")]
-public sealed class TextCommand : CommandBase, ICommandHandler
+public sealed class TextCommand : DrawCommandBase, ICommandHandler
 {
     private readonly IScreenResolver screenResolver;
 
@@ -268,14 +270,18 @@ public sealed class TextCommand : CommandBase, ICommandHandler
 
     public ValueTask ExecuteAsync(CommandContext context)
     {
-        using var screen = screenResolver.Resolve(Revision, Port);
+        var orientation = ParseOrientation();
 
+        using var screen = screenResolver.Resolve(Revision, Port);
+        screen.Orientation = orientation ?? screen.Orientation;
+
+        using var typeface = String.IsNullOrEmpty(Font) ? null : SKTypeface.FromFamilyName(Font);
         using var paint = new SKPaint();
         using var font = new SKFont();
         paint.IsAntialias = true;
-        if (!String.IsNullOrEmpty(Font))
+        if (typeface is not null)
         {
-            font.Typeface = SKTypeface.FromFamilyName(Font);
+            font.Typeface = typeface;
         }
         if (Size > 0)
         {
@@ -284,15 +290,16 @@ public sealed class TextCommand : CommandBase, ICommandHandler
         paint.Color = SKColor.Parse(Color);
 
         font.MeasureText(Text, out var rect);
+        var bounds = SKRectI.Ceiling(rect, true);
 
-        using var bitmap = new SKBitmap((int)Math.Floor(rect.Width), (int)Math.Floor(rect.Height));
+        using var bitmap = new SKBitmap(bounds.Width, bounds.Height);
         using var canvas = new SKCanvas(bitmap);
         canvas.Clear(SKColor.Parse(Background));
-        canvas.DrawText(Text, 0, rect.Height, SKTextAlign.Left, font, paint);
+        canvas.DrawText(Text, -bounds.Left, -bounds.Top, SKTextAlign.Left, font, paint);
         canvas.Flush();
 
         using var buffer = screen.CreateBufferFrom(bitmap);
-        screen.DisplayBuffer(X, Y, buffer);
+        DisplayBuffer(screen, X, Y, buffer);
 
         return ValueTask.CompletedTask;
     }

@@ -24,6 +24,9 @@
     <File Path="README.md" />
     <File Path="TuringSmartScreenLib.sln.DotSettings" />
   </Folder>
+  <Folder Name="/Test/">
+    <Project Path="TuringSmartScreenLib.Tests/TuringSmartScreenLib.Tests.csproj" />
+  </Folder>
   <Folder Name="/Tool/">
     <Project Path="TuringSmartScreenTool/TuringSmartScreenTool.csproj" />
   </Folder>

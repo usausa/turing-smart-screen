@@ -47,9 +47,20 @@ internal abstract class ScreenBase : IScreen
 
     public abstract void ScreenOn();
 
-    public abstract void SetBrightness(byte level);
+    public void SetBrightness(byte level)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(level, (byte)100);
+
+        ApplyBrightness(level);
+    }
+
+    protected abstract void ApplyBrightness(byte level);
 
     public abstract IScreenBuffer CreateBuffer(int width, int height);
 
     public abstract bool DisplayBuffer(int x, int y, IScreenBuffer buffer);
+
+    protected static TBuffer CastBuffer<TBuffer>(IScreenBuffer buffer)
+        where TBuffer : class, IScreenBuffer =>
+        buffer as TBuffer ?? throw new ArgumentException($"Unsupported buffer. type=[{buffer.GetType().Name}]", nameof(buffer));
 }

@@ -27,6 +27,8 @@ public sealed class TuringSmartScreenRevisionC : IDisposable
 
     private byte[] readBuffer = [];
 
+    private bool opened;
+
     private int writeOffset;
 
     private int renderCount;
@@ -106,6 +108,7 @@ public sealed class TuringSmartScreenRevisionC : IDisposable
 
     public void Close()
     {
+        opened = false;
         if (port.IsOpen)
         {
             try
@@ -140,6 +143,8 @@ public sealed class TuringSmartScreenRevisionC : IDisposable
             {
                 throw new IOException($"Unknown response. response=[{Convert.ToHexString(response)}]");
             }
+
+            opened = true;
         }
         catch (Exception)
         {
@@ -252,8 +257,8 @@ public sealed class TuringSmartScreenRevisionC : IDisposable
     private void FlushInternal(byte pad)
     {
         writeBuffer.AsSpan(writeOffset, WriteSize - writeOffset).Fill(pad);
-        port.Write(writeBuffer, 0, WriteSize);
         writeOffset = 0;
+        port.Write(writeBuffer, 0, WriteSize);
     }
 
     // --------------------------------------------------------------------------------
@@ -262,6 +267,9 @@ public sealed class TuringSmartScreenRevisionC : IDisposable
 
     public void SetBrightness(int level)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(level);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(level, 255);
+
         Write(CommandSetBrightness);
         Write((byte)level);
         Flush();
@@ -305,40 +313,44 @@ public sealed class TuringSmartScreenRevisionC : IDisposable
         ReadResponse();
     }
 
-    private bool IsFullBitmap(int width, int height, RotateOption option)
-    {
-        if (option is RotateOption.None or RotateOption.Rotate180)
-        {
-            return (width == Width) && (height == Height);
-        }
-        return (width == Height) && (height == Width);
-    }
-
     public bool DisplayBitmap(int x, int y, byte[] bitmap, int width, int height, RotateOption option = RotateOption.None)
     {
-        if ((x == 0) && (y == 0) && IsFullBitmap(width, height, option))
+        var rotated = option is RotateOption.Rotate90 or RotateOption.Rotate270;
+        var screenWidth = rotated ? Height : Width;
+        var screenHeight = rotated ? Width : Height;
+        Helper.ValidateArea(x, y, width, height, screenWidth, screenHeight);
+        ArgumentOutOfRangeException.ThrowIfLessThan(bitmap.Length, width * height * 3);
+
+        try
         {
-            DisplayFullBitmap(bitmap, option);
-            renderCount = 0;
+            if ((width == screenWidth) && (height == screenHeight))
+            {
+                var result = DisplayFullBitmap(bitmap, option);
+                renderCount = 0;
+                return result;
+            }
+
+            for (var oy = 0; oy < height; oy += PartialBlockSize)
+            {
+                for (var ox = 0; ox < width; ox += PartialBlockSize)
+                {
+                    if (!DisplayPartialBitmap(x + ox, y + oy, Math.Min(width - ox, PartialBlockSize), Math.Min(height - oy, PartialBlockSize), bitmap, ox, oy, width, option))
+                    {
+                        return false;
+                    }
+                    renderCount++;
+                }
+            }
+
             return true;
         }
-
-        for (var oy = 0; oy < height; oy += PartialBlockSize)
+        catch (Exception ex) when (Helper.IsDeviceError(ex, opened))
         {
-            for (var ox = 0; ox < width; ox += PartialBlockSize)
-            {
-                if (!DisplayPartialBitmap(x + ox, y + oy, Math.Min(width - ox, PartialBlockSize), Math.Min(height - oy, PartialBlockSize), bitmap, ox, oy, width, option))
-                {
-                    return false;
-                }
-                renderCount++;
-            }
+            return false;
         }
-
-        return true;
     }
 
-    private void DisplayFullBitmap(byte[] bitmap, RotateOption option)
+    private bool DisplayFullBitmap(byte[] bitmap, RotateOption option)
     {
         // Start
         Write(0x2c);
@@ -397,12 +409,12 @@ public sealed class TuringSmartScreenRevisionC : IDisposable
         // PreUpdateBitmap
         Write(CommandPreUpdateBitmap);
         Flush();
-        ReadResponse();
+        var responded = !ReadResponse().IsEmpty;
 
         // QueryStatus
         Write(CommandQueryStatus);
         Flush();
-        ReadResponse();
+        return !ReadResponse().IsEmpty || responded;
     }
 
     private bool DisplayPartialBitmap(int x, int y, int w, int h, byte[] bitmap, int bitmapX, int bitmapY, int bitmapWidth, RotateOption option)

@@ -14,7 +14,7 @@
 
 LCD controller libraries for the following devices:
 
-* [Turing Smart Screen](https://www.turzx.com/) 3.5 inch / 5 inch / 8 inch (Serial)
+* [Turing Smart Screen](https://www.turzx.com/) 3.5 inch / 5 inch / 8.8 inch (Serial)
 * [Turing Smart Screen](https://www.turzx.com/) USB models (USB)
 * [Thermalright Trofeo Vision](https://www.thermalright.com/product/trofeo-vision-lcd-white/) (USB HID)
 * [Thermalright Trofeo Vision 9.16 / 11.3](https://www.thermalright.com/product/trofeo-vision-9-16-lcd-black/) (USB)
@@ -180,14 +180,14 @@ screen.DrawJpeg(jpegBytes);
 
 ## 🔲TuringSmartScreenLib
 
-Turing Smart Screen 3.5 inch, 5 inch, 8 inch serial connection models.
+Turing Smart Screen 3.5 inch, 5 inch, 8.8 inch serial connection models.
 
 | Revision | Screen Size | Resolution |
 |-|-|-|
 | RevisionA | 3.5 inch | 320x480 |
 | RevisionB | 3.5 inch | 320x480 |
 | RevisionC | 5 inch | 800x480 |
-| RevisionE | 8 inch | 480x1920 |
+| RevisionE | 8.8 inch | 480x1920 |
 
 <img src="Images/tss.jpg" width="50%" title="image">
 
@@ -204,7 +204,7 @@ screen.SetBrightness(100);
 screen.Orientation = ScreenOrientation.Landscape;
 
 using var bitmap = SKBitmap.Decode(File.OpenRead("genbaneko.png"));
-var buffer = screen.CreateBufferFrom(bitmap);
+using var buffer = screen.CreateBufferFrom(bitmap);
 
 screen.DisplayBuffer(0, 0, buffer);
 ```
@@ -224,10 +224,10 @@ CLI for turing smart screen.
 ```
 > tsstool reset -r a -p COM10
 > tsstool clear -r a -p COM10
-> tsstool on -p COM10
-> tsstool off -p COM10
-> tsstool bright -p COM10 -l 192
-> tsstool image -p COM10 -f genbaneko.png
-> tsstool fill -p COM10 -c ff0000
-> tsstool text -p COM10 -t TEST -x 80 -y 40 -s 96 -f Arial -c ff0000 -b 0000ff
+> tsstool on -r a -p COM10
+> tsstool off -r a -p COM10
+> tsstool bright -r a -p COM10 -l 75
+> tsstool image -r a -p COM10 -f genbaneko.png -o l
+> tsstool fill -r a -p COM10 -c ff0000
+> tsstool text -r a -p COM10 -t TEST -x 80 -y 40 -s 96 -f Arial -c ff0000 -b 0000ff
 ```

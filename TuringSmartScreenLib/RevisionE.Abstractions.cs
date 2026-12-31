@@ -33,7 +33,7 @@ internal sealed class ScreenWrapperRevisionE : ScreenBase
         SetBrightness(100);
     }
 
-    public override void SetBrightness(byte level) => screen.SetBrightness(level);
+    protected override void ApplyBrightness(byte level) => screen.SetBrightness((byte)((float)level / 100 * 255));
 
     protected override bool IsRotated(ScreenOrientation orientation) =>
         orientation is ScreenOrientation.Landscape or ScreenOrientation.ReverseLandscape;
@@ -42,7 +42,7 @@ internal sealed class ScreenWrapperRevisionE : ScreenBase
 
     public override IScreenBuffer CreateBuffer(int width, int height) => new ScreenBufferBgra8888(width, height);
 
-    public override bool DisplayBuffer(int x, int y, IScreenBuffer buffer) => screen.DisplayBitmap(x, y, ((ScreenBufferBgra8888)buffer).Buffer, buffer.Width, buffer.Height, CalcRotateOption());
+    public override bool DisplayBuffer(int x, int y, IScreenBuffer buffer) => screen.DisplayBitmap(x, y, CastBuffer<ScreenBufferBgra8888>(buffer).Buffer, buffer.Width, buffer.Height, CalcRotateOption());
 
     private RotateOption CalcRotateOption() =>
         Orientation switch

@@ -3,7 +3,7 @@ namespace TuringSmartScreenLib;
 public enum ScreenOrientation
 {
     Portrait,
-    ReversePortrait,
     Landscape,
+    ReversePortrait,
     ReverseLandscape
 }

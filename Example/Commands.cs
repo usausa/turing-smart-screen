@@ -1,8 +1,6 @@
 #pragma warning disable CA1303
 namespace Example;
 
-using System.Threading;
-
 using HidSharp;
 
 using LibUsbDotNet.LibUsb;
@@ -21,6 +19,7 @@ public static class CommandBuilderExtensions
     {
         commands.AddCommand<Tss35Command>();
         commands.AddCommand<Tss5Command>();
+        commands.AddCommand<Tss8Command>();
         commands.AddCommand<Tss8UsbCommand>(sub =>
         {
             sub.AddSubCommand<Tss8UsbCapacityCommand>();
@@ -168,21 +167,16 @@ public sealed class TrofeoCommand : ICommandHandler
         var jpegBytes = ImageHelper.CreateJpeg(bitmap, (int)rotateOption);
 
         var interval = TimeSpan.FromSeconds(1);
-        using var cts = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) =>
+        while (!context.CancellationToken.IsCancellationRequested)
         {
-            e.Cancel = true;
-            // ReSharper disable once AccessToDisposedClosure
-            cts.Cancel();
-        };
-
-        while (!cts.Token.IsCancellationRequested)
-        {
-            screen.DrawJpeg(jpegBytes);
+            if (!screen.DrawJpeg(jpegBytes))
+            {
+                Console.WriteLine("Draw jpeg failed.");
+            }
 
             try
             {
-                await Task.Delay(interval, cts.Token);
+                await Task.Delay(interval, context.CancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -240,15 +234,7 @@ public sealed class TrofeoLyCommand : ICommandHandler
 
         // Panel returns to the logo a few seconds after the last frame
         var interval = TimeSpan.FromMilliseconds(500);
-        using var cts = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            // ReSharper disable once AccessToDisposedClosure
-            cts.Cancel();
-        };
-
-        while (!cts.Token.IsCancellationRequested)
+        while (!context.CancellationToken.IsCancellationRequested)
         {
             if (!screen.DrawJpeg(jpegBytes))
             {
@@ -257,7 +243,7 @@ public sealed class TrofeoLyCommand : ICommandHandler
 
             try
             {
-                await Task.Delay(interval, cts.Token);
+                await Task.Delay(interval, context.CancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -315,15 +301,7 @@ public sealed class Ds339Command : ICommandHandler
 
         // Device stops receiving a few seconds after the last frame
         var interval = TimeSpan.FromMilliseconds(500);
-        using var cts = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            // ReSharper disable once AccessToDisposedClosure
-            cts.Cancel();
-        };
-
-        while (!cts.Token.IsCancellationRequested)
+        while (!context.CancellationToken.IsCancellationRequested)
         {
             if (!screen.DrawBgr888(imageBytes))
             {
@@ -332,7 +310,7 @@ public sealed class Ds339Command : ICommandHandler
 
             try
             {
-                await Task.Delay(interval, cts.Token);
+                await Task.Delay(interval, context.CancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -578,10 +556,10 @@ public sealed class Tss8UsbPlayCommand : ICommandHandler
             return ValueTask.CompletedTask;
         }
 
-        var ext = Path.GetExtension(FileName).ToUpperInvariant();
-        if (ext is not (".JPG" or ".H264"))
+        var devicePath = Tss8UsbCommandHelper.ResolvePath(FileName);
+        if (devicePath is null)
         {
-            Console.WriteLine($"Unsupported file type '{ext}'. Use .jpg or .h264.");
+            Console.WriteLine("Unsupported file type. Use .jpg or .h264.");
             return ValueTask.CompletedTask;
         }
 
@@ -594,9 +572,7 @@ public sealed class Tss8UsbPlayCommand : ICommandHandler
         screen.SetBrightness(255);
         screen.PrepareStreamBuffer();
 
-        var devicePath = Tss8UsbCommandHelper.ResolvePath(FileName)!;
-
-        var result = ext is ".JPG"
+        var result = devicePath.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
             ? screen.PlayFile3(devicePath)
             : screen.PlayFile2(devicePath);
         Console.WriteLine(result ? $"Playback started: {devicePath}" : "PlayFile failed.");
@@ -653,14 +629,6 @@ public sealed class Tss8UsbStreamCommand : ICommandHandler
         using var screen = new LcdDriver.TuringSmartScreen.ScreenDevice(device);
         screen.Sync();
 
-        using var cts = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            // ReSharper disable once AccessToDisposedClosure
-            cts.Cancel();
-        };
-
         try
         {
             screen.StopPlayback();
@@ -672,7 +640,7 @@ public sealed class Tss8UsbStreamCommand : ICommandHandler
             screen.SetFrameRate(25);
 
             await using var fileStream = File.OpenRead(FilePath);
-            await screen.PlayStreamAsync(fileStream, cts.Token);
+            await screen.PlayStreamAsync(fileStream, context.CancellationToken);
 
             Console.WriteLine("Stream completed.");
         }
@@ -833,7 +801,7 @@ public sealed class Tss35Command : ICommandHandler
         imageHeight += Margin * 2;
 
         // Create digit image
-        var digitImages = new IScreenBuffer[10];
+        var digitImages = new IScreenBuffer?[10];
         try
         {
             for (var i = 0; i < 10; i++)
@@ -859,18 +827,10 @@ public sealed class Tss35Command : ICommandHandler
                 previousValues[i] = Int32.MinValue;
             }
 
-            using var cts = new CancellationTokenSource();
-            Console.CancelKeyPress += (_, e) =>
-            {
-                e.Cancel = true;
-                // ReSharper disable once AccessToDisposedClosure
-                cts.Cancel();
-            };
-
             // Display loop
             var max = Math.Pow(10, Digits);
             var counter = 0;
-            while (!cts.Token.IsCancellationRequested)
+            while (!context.CancellationToken.IsCancellationRequested)
             {
                 var value = counter;
                 for (var i = Digits - 1; i >= 0; i--)
@@ -878,7 +838,7 @@ public sealed class Tss35Command : ICommandHandler
                     var number = value % 10;
                     if (previousValues[i] != number)
                     {
-                        screen.DisplayBuffer(baseX + (imageWidth * i), baseY, digitImages[number]);
+                        screen.DisplayBuffer(baseX + (imageWidth * i), baseY, digitImages[number]!);
                         previousValues[i] = number;
                     }
 
@@ -893,7 +853,7 @@ public sealed class Tss35Command : ICommandHandler
 
                 try
                 {
-                    await Task.Delay(50, cts.Token);
+                    await Task.Delay(50, context.CancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -905,7 +865,7 @@ public sealed class Tss35Command : ICommandHandler
         {
             foreach (var digitImage in digitImages)
             {
-                digitImage.Dispose();
+                digitImage?.Dispose();
             }
         }
     }

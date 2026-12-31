@@ -22,6 +22,10 @@ public sealed class TuringSmartScreenRevisionB : IDisposable
 
     private byte[] readBuffer = [];
 
+    private bool opened;
+
+    private bool landscape;
+
     public byte Version { get; private set; }
 
 #pragma warning disable CA1822
@@ -37,6 +41,7 @@ public sealed class TuringSmartScreenRevisionB : IDisposable
             DtrEnable = true,
             RtsEnable = true,
             ReadTimeout = 1000,
+            WriteTimeout = 1000,
             BaudRate = 115200,
             DataBits = 8,
             StopBits = StopBits.One,
@@ -95,6 +100,7 @@ public sealed class TuringSmartScreenRevisionB : IDisposable
 
     public void Close()
     {
+        opened = false;
         if (port.IsOpen)
         {
             try
@@ -124,22 +130,18 @@ public sealed class TuringSmartScreenRevisionB : IDisposable
             port.Write(CommandHello, 0, CommandHello.Length);
 
             var response = ReadResponse(10);
-            if ((response.Length == 10) &&
-                (response[0] == 0xCA) &&
-                (response[1] == (byte)'H') &&
-                (response[2] == (byte)'E') &&
-                (response[3] == (byte)'L') &&
-                (response[4] == (byte)'L') &&
-                (response[5] == (byte)'O') &&
-                (response[9] == 0xCA))
+            if ((response.Length != 10) || !response.StartsWith(CommandHello.AsSpan(0, 6)) || (response[9] != 0xCA))
             {
-                if (response[6] == 0x0A)
-                {
-                    Version = response[7];
-                }
+                throw new IOException($"Unknown response. response=[{Convert.ToHexString(response)}]");
+            }
+
+            if (response[6] == 0x0A)
+            {
+                Version = response[7];
             }
 
             port.DiscardInBuffer();
+            opened = true;
         }
         catch (Exception)
         {
@@ -211,13 +213,32 @@ public sealed class TuringSmartScreenRevisionB : IDisposable
 
     public void SetBrightness(byte level) => WriteCommand(0xCE, level);
 
-    public void SetOrientation(Orientation orientation) => WriteCommand(0xCB, (byte)orientation);
+    public void SetOrientation(Orientation orientation)
+    {
+        WriteCommand(0xCB, (byte)orientation);
+        landscape = orientation == Orientation.Landscape;
+    }
 
     public bool DisplayBitmap(int x, int y, byte[] bitmap, int width, int height)
     {
+        try
+        {
+            WriteBitmap(x, y, bitmap, width, height);
+            return true;
+        }
+        catch (Exception ex) when (Helper.IsDeviceError(ex, opened))
+        {
+            return false;
+        }
+    }
+
+    internal void WriteBitmap(int x, int y, byte[] bitmap, int width, int height)
+    {
+        Helper.ValidateArea(x, y, width, height, landscape ? Height : Width, landscape ? Width : Height);
+        ArgumentOutOfRangeException.ThrowIfLessThan(bitmap.Length, width * height * 2);
+
         WriteCommand(0xCC, x, y, width, height);
-        port.Write(bitmap, 0, width * height * 2);
-        return true;
+        Helper.WriteBlocks(port, bitmap, width * height * 2);
     }
 }
 #pragma warning restore CA1028

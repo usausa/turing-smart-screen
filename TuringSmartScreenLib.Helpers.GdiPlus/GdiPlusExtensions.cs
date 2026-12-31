@@ -2,6 +2,7 @@ namespace TuringSmartScreenLib.Helpers.GdiPlus;
 
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -27,6 +28,8 @@ public static class GdiPlusExtensions
 
     public static void ReadFrom(this IScreenBuffer buffer, Bitmap bitmap, int sx, int sy, int sw, int sh)
     {
+        ValidateArea(buffer, bitmap, sx, sy, sw, sh);
+
         var data = bitmap.LockBits(new Rectangle(sx, sy, sw, sh), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
@@ -48,5 +51,16 @@ public static class GdiPlusExtensions
         {
             bitmap.UnlockBits(data);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ValidateArea(IScreenBuffer buffer, Bitmap bitmap, int sx, int sy, int sw, int sh)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sx);
+        ArgumentOutOfRangeException.ThrowIfNegative(sy);
+        ArgumentOutOfRangeException.ThrowIfNegative(sw);
+        ArgumentOutOfRangeException.ThrowIfNegative(sh);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(sw, Math.Min(buffer.Width, bitmap.Width - sx));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(sh, Math.Min(buffer.Height, bitmap.Height - sy));
     }
 }

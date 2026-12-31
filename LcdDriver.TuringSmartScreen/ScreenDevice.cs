@@ -21,6 +21,9 @@ public sealed class ScreenDevice : IDisposable
 
     private const int MaxFileChunkSize = 65536;
 
+    private const int DefaultStreamChunkSize = 202752;
+    private const int MaxStreamChunkSize = 1024 * 1024;
+
     private static readonly byte[] KeyIv = "slv3tuzx"u8.ToArray();
 
     private readonly UsbDevice usbDevice;
@@ -155,11 +158,15 @@ public sealed class ScreenDevice : IDisposable
 
     private bool ReceiveResponse(int readTimeout = ReadTimeout)
     {
-        reader.Read(readBuffer.AsSpan(0, PacketSize), readTimeout, out var transferLength);
-        if (transferLength != PacketSize)
+        do
         {
-            return false;
+            reader.Read(readBuffer.AsSpan(0, PacketSize), readTimeout, out var transferLength);
+            if (transferLength != PacketSize)
+            {
+                return false;
+            }
         }
+        while (readBuffer[0] != commandBuffer[0]);
 
         // resp[1] == 0xC8 is success
         return readBuffer[1] == 0xC8;
@@ -267,17 +274,8 @@ public sealed class ScreenDevice : IDisposable
     private bool WriteFileChunk(byte[] buffer, int length, bool isLast)
     {
         PrepareCommandHeader(39);
-        BinaryPrimitives.WriteInt32BigEndian(commandBuffer.AsSpan(8, 4), MaxFileChunkSize);
-        BinaryPrimitives.WriteInt32BigEndian(commandBuffer.AsSpan(12, 4), length);
-        commandBuffer[16] = isLast ? (byte)1 : (byte)0;
-        if (SendCommandWithData(buffer, length) && ReceiveResponse(FileWriteReadTimeout))
-        {
-            return true;
-        }
-
-        // Older firmware fallback
-        PrepareCommandHeader(39);
         BinaryPrimitives.WriteInt32BigEndian(commandBuffer.AsSpan(8, 4), length);
+        BinaryPrimitives.WriteInt32BigEndian(commandBuffer.AsSpan(12, 4), length);
         commandBuffer[16] = isLast ? (byte)1 : (byte)0;
         return SendCommandWithData(buffer, length) && ReceiveResponse(FileWriteReadTimeout);
     }
@@ -287,6 +285,10 @@ public sealed class ScreenDevice : IDisposable
         if (!stream.CanSeek)
         {
             throw new ArgumentException("Stream must be seekable.", nameof(stream));
+        }
+        if (stream.Position >= stream.Length)
+        {
+            throw new ArgumentException("Stream must not be empty.", nameof(stream));
         }
 
         if (!OpenFile(devicePath))
@@ -331,6 +333,10 @@ public sealed class ScreenDevice : IDisposable
         {
             throw new ArgumentException("Stream must be seekable.", nameof(stream));
         }
+        if (stream.Position >= stream.Length)
+        {
+            throw new ArgumentException("Stream must not be empty.", nameof(stream));
+        }
 
         if (!OpenFile(devicePath))
         {
@@ -372,9 +378,9 @@ public sealed class ScreenDevice : IDisposable
 
     public bool DeleteFile(string devicePath)
     {
-        PrepareCommandHeader(40);
+        PrepareCommandHeader(42);
         WritePathToCommand(devicePath);
-        return SendCommand();
+        return SendCommand() && ReceiveResponse();
     }
 
     // --------------------------------------------------------------------------------
@@ -429,11 +435,11 @@ public sealed class ScreenDevice : IDisposable
         PrepareCommandHeader(17);
         if (!(SendCommand() && ReceiveResponse()))
         {
-            return 202752;
+            return DefaultStreamChunkSize;
         }
 
         var negotiated = BinaryPrimitives.ReadInt32BigEndian(readBuffer.AsSpan(8, 4));
-        return ((negotiated > 0) && (negotiated <= MaxFileChunkSize)) ? negotiated : 202752;
+        return ((negotiated > 0) && (negotiated <= MaxStreamChunkSize)) ? negotiated : DefaultStreamChunkSize;
     }
 
     private bool WriteH264Chunk(byte[] buffer, int length, bool isLast, out byte queueDepth)
@@ -473,9 +479,28 @@ public sealed class ScreenDevice : IDisposable
 
     public bool PlayStream(Stream stream)
     {
+        if (!stream.CanSeek)
+        {
+            throw new ArgumentException("Stream must be seekable.", nameof(stream));
+        }
+
+        bool written;
+        bool stopped;
+        try
+        {
+            written = WriteStream(stream);
+        }
+        finally
+        {
+            stopped = StopStream();
+        }
+
+        return written && stopped;
+    }
+
+    private bool WriteStream(Stream stream)
+    {
         var chunkSize = GetH264ChunkSize();
-        var fileSize = stream.Length;
-        var sent = 0L;
         var buffer = ArrayPool<byte>.Shared.Rent(chunkSize);
         try
         {
@@ -487,9 +512,7 @@ public sealed class ScreenDevice : IDisposable
                     break;
                 }
 
-                sent += bytesRead;
-                var isLast = sent >= fileSize;
-
+                var isLast = stream.Position >= stream.Length;
                 if (!WriteH264Chunk(buffer, bytesRead, isLast, out var queueDepth))
                 {
                     return false;
@@ -515,14 +538,33 @@ public sealed class ScreenDevice : IDisposable
             Thread.Sleep(10);
         }
 
-        return StopStream();
+        return true;
     }
 
     public async ValueTask<bool> PlayStreamAsync(Stream stream, CancellationToken cancel = default)
     {
+        if (!stream.CanSeek)
+        {
+            throw new ArgumentException("Stream must be seekable.", nameof(stream));
+        }
+
+        bool written;
+        bool stopped;
+        try
+        {
+            written = await WriteStreamAsync(stream, cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            stopped = StopStream();
+        }
+
+        return written && stopped;
+    }
+
+    private async ValueTask<bool> WriteStreamAsync(Stream stream, CancellationToken cancel)
+    {
         var chunkSize = GetH264ChunkSize();
-        var fileSize = stream.Length;
-        var sent = 0L;
         var buffer = ArrayPool<byte>.Shared.Rent(chunkSize);
         try
         {
@@ -534,8 +576,7 @@ public sealed class ScreenDevice : IDisposable
                     break;
                 }
 
-                sent += bytesRead;
-                var isLast = sent >= fileSize;
+                var isLast = stream.Position >= stream.Length;
                 if (!WriteH264Chunk(buffer, bytesRead, isLast, out var queueDepth))
                 {
                     return false;
@@ -558,16 +599,11 @@ public sealed class ScreenDevice : IDisposable
                 await Task.Delay(10, cancel).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException)
-        {
-            StopStream();
-            throw;
-        }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
 
-        return StopStream();
+        return true;
     }
 }

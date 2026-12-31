@@ -66,10 +66,10 @@ public sealed class ScreenDevice : IDisposable
         HeaderMagic.CopyTo(header);
         header[12] = CommandHandshake;
 
-        stream.Write(packet);
-
         try
         {
+            stream.Write(packet);
+
             for (var i = 0; i < MaxResponseReports; i++)
             {
                 var read = stream.Read(packet);
@@ -85,7 +85,7 @@ public sealed class ScreenDevice : IDisposable
                 }
             }
         }
-        catch (TimeoutException)
+        catch (Exception ex) when (ex is IOException or TimeoutException)
         {
             return null;
         }
@@ -93,8 +93,18 @@ public sealed class ScreenDevice : IDisposable
         return null;
     }
 
-    public void DrawJpeg(ReadOnlySpan<byte> imageBytes) =>
-        SendImageData(CompressionJpeg, imageBytes);
+    public bool DrawJpeg(ReadOnlySpan<byte> imageBytes)
+    {
+        try
+        {
+            SendImageData(CompressionJpeg, imageBytes);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException)
+        {
+            return false;
+        }
+    }
 
     // --------------------------------------------------------------------------------
     // Helper

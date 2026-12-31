@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 using Example.Telemetry;
 
@@ -13,12 +14,12 @@ const int interval = 100;
 const int maxJpegSize = 450_000;
 
 using var cts = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) =>
+using var registration = PosixSignalRegistration.Create(PosixSignal.SIGINT, context =>
 {
-    e.Cancel = true;
+    context.Cancel = true;
     // ReSharper disable once AccessToDisposedClosure
     cts.Cancel();
-};
+});
 
 using var usbContext = new UsbContext();
 var finder = new UsbDeviceFinder

@@ -32,7 +32,7 @@ internal abstract class ScreenWrapperRevisionB : ScreenBase
         BinaryPrimitives.WriteInt16BigEndian(pattern, (short)rgb);
         Helper.Fill(buffer.AsSpan(0, Width * Height * 2), pattern);
 
-        screen.DisplayBitmap(0, 0, buffer, Width, Height);
+        screen.WriteBitmap(0, 0, buffer, Width, Height);
 
         ArrayPool<byte>.Shared.Return(buffer);
     }
@@ -49,7 +49,7 @@ internal abstract class ScreenWrapperRevisionB : ScreenBase
         SetBrightness(100);
     }
 
-    public override void SetBrightness(byte level) => screen.SetBrightness(CalcBrightness(level));
+    protected override void ApplyBrightness(byte level) => screen.SetBrightness(CalcBrightness(level));
 
     protected abstract byte CalcBrightness(byte value);
 
@@ -73,14 +73,16 @@ internal abstract class ScreenWrapperRevisionB : ScreenBase
         return false;
     }
 
-    public override IScreenBuffer CreateBuffer(int width, int height) => new ScreenBufferBgr353(width, height);
+    public override IScreenBuffer CreateBuffer(int width, int height) => new ScreenBufferRgb565Be(width, height);
 
     public override bool DisplayBuffer(int x, int y, IScreenBuffer buffer)
     {
-        var bitmap = ((ScreenBufferBgr353)buffer).Buffer;
+        var bitmap = CastBuffer<ScreenBufferRgb565Be>(buffer).Buffer;
 
         if (IsReverse())
         {
+            Helper.ValidateArea(x, y, buffer.Width, buffer.Height, Width, Height);
+
             var size = buffer.Width * buffer.Height * 2;
             var reverseBitmap = ArrayPool<byte>.Shared.Rent(size);
             for (var offset = 0; offset < size; offset += 2)
@@ -107,7 +109,7 @@ internal sealed class ScreenWrapperRevisionB0 : ScreenWrapperRevisionB
     {
     }
 
-    protected override byte CalcBrightness(byte value) => value == 0 ? (byte)0 : (byte)1;
+    protected override byte CalcBrightness(byte value) => value == 0 ? (byte)1 : (byte)0;
 }
 
 internal sealed class ScreenWrapperRevisionB1 : ScreenWrapperRevisionB

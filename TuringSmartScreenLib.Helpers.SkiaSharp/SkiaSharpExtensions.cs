@@ -1,5 +1,7 @@
 namespace TuringSmartScreenLib.Helpers.SkiaSharp;
 
+using System.Runtime.CompilerServices;
+
 using global::SkiaSharp;
 
 public static class SkiaSharpExtensions
@@ -23,6 +25,8 @@ public static class SkiaSharpExtensions
 
     public static void ReadFrom(this IScreenBuffer buffer, SKBitmap bitmap, int sx, int sy, int sw, int sh)
     {
+        ValidateArea(buffer, bitmap, sx, sy, sw, sh);
+
         var info = bitmap.Info;
         var pixels = bitmap.GetPixelSpan();
 
@@ -61,7 +65,7 @@ public static class SkiaSharpExtensions
             return;
         }
 
-        var rowBytes = info.RowBytes;
+        var rowBytes = bitmap.RowBytes;
         var bpp = info.BytesPerPixel;
         for (var y = 0; y < sh; y++)
         {
@@ -72,5 +76,16 @@ public static class SkiaSharpExtensions
                 buffer.SetPixel(x, y, row[p + ro], row[p + go], row[p + bo]);
             }
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ValidateArea(IScreenBuffer buffer, SKBitmap bitmap, int sx, int sy, int sw, int sh)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sx);
+        ArgumentOutOfRangeException.ThrowIfNegative(sy);
+        ArgumentOutOfRangeException.ThrowIfNegative(sw);
+        ArgumentOutOfRangeException.ThrowIfNegative(sh);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(sw, Math.Min(buffer.Width, bitmap.Width - sx));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(sh, Math.Min(buffer.Height, bitmap.Height - sy));
     }
 }

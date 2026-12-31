@@ -15,8 +15,9 @@ builder.ConfigureCommands(commands =>
         root.WithDescription("Turing Smart Screen tool");
     });
 
+    commands.AddGlobalFilter<ExceptionFilter>();
     commands.AddCommands();
 });
 
-var host = builder.Build();
+await using var host = builder.Build();
 return await host.RunAsync();

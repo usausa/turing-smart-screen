@@ -29,7 +29,7 @@ internal sealed class ScreenWrapperRevisionA : ScreenBase
         BinaryPrimitives.WriteInt16LittleEndian(pattern, (short)rgb);
         Helper.Fill(buffer.AsSpan(0, Width * Height * 2), pattern);
 
-        screen.DisplayBitmap(0, 0, buffer, Width, Height);
+        screen.WriteBitmap(0, 0, buffer, Width, Height);
 
         ArrayPool<byte>.Shared.Return(buffer);
     }
@@ -38,7 +38,7 @@ internal sealed class ScreenWrapperRevisionA : ScreenBase
 
     public override void ScreenOn() => screen.ScreenOn();
 
-    public override void SetBrightness(byte level) => screen.SetBrightness(255 - (byte)((float)level / 100 * 255));
+    protected override void ApplyBrightness(byte level) => screen.SetBrightness(255 - (byte)((float)level / 100 * 255));
 
     protected override bool IsRotated(ScreenOrientation orientation) =>
         orientation is ScreenOrientation.Landscape or ScreenOrientation.ReverseLandscape;
@@ -64,7 +64,7 @@ internal sealed class ScreenWrapperRevisionA : ScreenBase
         return false;
     }
 
-    public override IScreenBuffer CreateBuffer(int width, int height) => new ScreenBufferRgb353(width, height);
+    public override IScreenBuffer CreateBuffer(int width, int height) => new ScreenBufferRgb565Le(width, height);
 
-    public override bool DisplayBuffer(int x, int y, IScreenBuffer buffer) => screen.DisplayBitmap(x, y, ((ScreenBufferRgb353)buffer).Buffer, buffer.Width, buffer.Height);
+    public override bool DisplayBuffer(int x, int y, IScreenBuffer buffer) => screen.DisplayBitmap(x, y, CastBuffer<ScreenBufferRgb565Le>(buffer).Buffer, buffer.Width, buffer.Height);
 }

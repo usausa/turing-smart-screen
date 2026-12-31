@@ -8,11 +8,11 @@ using System.Runtime.InteropServices;
 // ReSharper disable ConvertToAutoProperty
 public sealed class ScreenBufferBgra8888 : IScreenBuffer
 {
-    private readonly int width;
+    private int width;
 
-    private readonly int height;
+    private int height;
 
-    private byte[] buffer;
+    private readonly byte[] buffer;
 
     public int Width => width;
 
@@ -30,10 +30,11 @@ public sealed class ScreenBufferBgra8888 : IScreenBuffer
 
     public void Dispose()
     {
-        if (buffer.Length > 0)
+        if (width > 0)
         {
+            width = 0;
+            height = 0;
             ArrayPool<byte>.Shared.Return(buffer);
-            buffer = [];
         }
     }
 

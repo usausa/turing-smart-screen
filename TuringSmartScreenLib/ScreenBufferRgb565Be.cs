@@ -7,13 +7,13 @@ using System.Runtime.InteropServices;
 
 #pragma warning disable IDE0032
 // ReSharper disable ConvertToAutoProperty
-public sealed class ScreenBufferBgr353 : IScreenBuffer
+public sealed class ScreenBufferRgb565Be : IScreenBuffer
 {
-    private readonly int width;
+    private int width;
 
-    private readonly int height;
+    private int height;
 
-    private byte[] buffer;
+    private readonly byte[] buffer;
 
     public int Width => width;
 
@@ -21,7 +21,7 @@ public sealed class ScreenBufferBgr353 : IScreenBuffer
 
     internal byte[] Buffer => buffer;
 
-    public ScreenBufferBgr353(int width, int height)
+    public ScreenBufferRgb565Be(int width, int height)
     {
         this.width = width;
         this.height = height;
@@ -31,10 +31,11 @@ public sealed class ScreenBufferBgr353 : IScreenBuffer
 
     public void Dispose()
     {
-        if (buffer.Length > 0)
+        if (width > 0)
         {
+            width = 0;
+            height = 0;
             ArrayPool<byte>.Shared.Return(buffer);
-            buffer = [];
         }
     }
 
