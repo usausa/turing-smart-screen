@@ -311,6 +311,8 @@ public sealed class TuringSmartScreenRevisionC : IDisposable
         Write(CommandQueryStatus);
         Flush();
         ReadResponse();
+
+        renderCount = 0;
     }
 
     public bool DisplayBitmap(int x, int y, byte[] bitmap, int width, int height, RotateOption option = RotateOption.None)
