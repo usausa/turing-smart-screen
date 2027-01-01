@@ -405,13 +405,6 @@ public sealed class ScreenDevice : IDisposable
         return SendCommand() && ReceiveResponse();
     }
 
-    public bool PlayFile(string devicePath)
-    {
-        PrepareCommandHeader(98);
-        WritePathToCommand(devicePath);
-        return SendCommand() && ReceiveResponse();
-    }
-
     public bool PlayFile2(string devicePath)
     {
         PrepareCommandHeader(110);
